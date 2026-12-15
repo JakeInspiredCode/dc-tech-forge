@@ -158,6 +158,12 @@ export default function MissionPlayer({ mission }: MissionPlayerProps) {
     }
   }, [saved, autostart, skipToCheck, mission.id, initMissionState, updateMissionStatus, resumeFrom]);
 
+  // Every step and phase starts at its top. The button that ends a step is at
+  // the bottom of it, so without this the next lesson opens scrolled to its end.
+  useEffect(() => {
+    window.scrollTo({ top: 0, behavior: "instant" });
+  }, [currentStepIndex, phase]);
+
   const campaign = getCampaign(mission.campaignId);
   const currentStep = loadout[currentStepIndex];
   const stepProgress = loadout.length > 0 ? (stepsCompleted.length / loadout.length) * 100 : 0;
@@ -344,7 +350,11 @@ export default function MissionPlayer({ mission }: MissionPlayerProps) {
               </div>
             </div>
 
+            {/* Keyed by step: two steps of the same kind in a row (two readings,
+                two Quick Draws) are otherwise one component instance, which
+                keeps the first step's lesson, answers and score. */}
             <StepRenderer
+              key={currentStep.id}
               step={currentStep}
               onStepComplete={handleStepComplete}
               onStepLeave={handleLeaveStep}

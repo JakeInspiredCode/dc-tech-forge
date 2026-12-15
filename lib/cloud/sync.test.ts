@@ -15,7 +15,9 @@ const PILOT = { callsign: "nova_7", code: "0123456789abcdef0123456789abcdef", pi
 const ticket = (i: number) => ({ ticketId: `t${i}`, difficulty: "orientation", score: 90, commandsUsed: [], answer: "", usedHint: false, xpEarned: 1, timeMs: 1 });
 const calls = (fn: string) => rpcMock.mock.calls.filter((c) => c[0] === fn);
 
-async function boot(pilot: typeof PILOT | null = PILOT) {
+// A signed-in browser as registration leaves it: with the Enlisted badge.
+// `enlisted: false` is a callsign claimed before that badge existed.
+async function boot(pilot: typeof PILOT | null = PILOT, { enlisted = true } = {}) {
   vi.resetModules();
   rpcMock.mockReset();
   if (pilot) localStorage.setItem(STORAGE_KEYS.pilot, JSON.stringify(pilot));
@@ -27,8 +29,11 @@ async function boot(pilot: typeof PILOT | null = PILOT) {
   const save = await import("./save");
   seedIfEmpty();
   store.goLive();
+  if (pilot && enlisted) await mutations["forgeProfile:awardBadge"]({ id: "enlisted" });
   return { ...store, mutations, ...sync, ...pilotMod, ...save };
 }
+
+const badges = (state: { forgeProfile: Array<{ badges: string[] }> }) => state.forgeProfile[0]?.badges ?? [];
 
 beforeEach(() => {
   localStorage.clear();
@@ -143,5 +148,86 @@ describe("cloud sync", () => {
     expect(calls("forge_load")).toHaveLength(0);
     expect(calls("forge_save")).toHaveLength(1);
     expect(dirty.getState().forgeReviews).toHaveLength(0);
+  });
+});
+
+describe("Enlisted, for a callsign older than the badge", () => {
+  it("is awarded once the load has synced, saved, and never published", async () => {
+    const { mutations, installCloudSync, markLogStart, getState } = await boot(PILOT, { enlisted: false });
+    rpcMock.mockImplementation(async (fn: string) => {
+      if (fn === "forge_load") return { data: null, rev: 0 };
+      if (fn === "forge_log") return { id: 1 };
+      if (fn === "forge_save") return { rev: calls("forge_save").length };
+      throw new Error(`unexpected ${fn}`);
+    });
+    markLogStart();
+    expect(badges(getState())).not.toContain("enlisted");
+    installCloudSync();
+    await vi.advanceTimersByTimeAsync(10);
+    expect(badges(getState())).toContain("enlisted");
+    expect(getState().forgeActivity.filter((r) => r.kind === "badge_earned" && r.ref === "enlisted")).toHaveLength(1);
+
+    // The badge row is this browser's own; what the pilot does next is public.
+    await mutations["forgeTicketHistory:add"](ticket(1));
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(calls("forge_log").map((c) => c[1].p_kind)).toEqual(["ticket_resolved"]);
+    const saved = calls("forge_save").at(-1)![1].p_data;
+    expect(badges(saved.data)).toContain("enlisted");
+    expect(localStorage.getItem(STORAGE_KEYS.cloudDirty)).toBeNull();
+  });
+
+  it("is awarded on top of a newer cloud save, not instead of it", async () => {
+    const first = await boot(PILOT, { enlisted: false });
+    const cloud = JSON.parse(JSON.stringify(first.toCloudSave(first.getState())));
+    cloud.data.forgeReviews = [{ _id: "r1", _creationTime: 1, cardId: first.getState().forgeCards[0].cardId, timestamp: "2026-09-20T10:00:00.000Z", quality: 5, responseTime: 900 }];
+
+    const { installCloudSync, getState } = await boot(PILOT, { enlisted: false });
+    rpcMock.mockImplementation(async (fn: string) => (fn === "forge_save" ? { rev: 5 } : { data: cloud, rev: 4 }));
+    installCloudSync();
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(getState().forgeReviews).toHaveLength(1);
+    expect(badges(getState())).toContain("enlisted");
+    // One push, after the pull, carrying the other device's review and the badge.
+    expect(calls("forge_save")).toHaveLength(1);
+    const saved = calls("forge_save")[0][1].p_data;
+    expect(saved.data.forgeReviews).toHaveLength(1);
+    expect(badges(saved.data)).toContain("enlisted");
+  });
+
+  it("waits for a load that reached the cloud", async () => {
+    const { installCloudSync, getState } = await boot(PILOT, { enlisted: false });
+    const { CloudError } = await import("./postgrest");
+    rpcMock.mockRejectedValue(new CloudError("OFFLINE" as never));
+    installCloudSync();
+    await vi.advanceTimersByTimeAsync(5000);
+    // Offline, this browser can't know whether the cloud has newer progress:
+    // an award now would mark it dirty and overwrite that on the next visit.
+    expect(badges(getState())).not.toContain("enlisted");
+    expect(localStorage.getItem(STORAGE_KEYS.cloudDirty)).toBeNull();
+    expect(calls("forge_save")).toHaveLength(0);
+  });
+
+  it("is not awarded twice, to a signed-out browser, or over sample progress", async () => {
+    const has = await boot(PILOT);
+    rpcMock.mockImplementation(async (fn: string) => (fn === "forge_save" ? { rev: 1 } : { data: null, rev: 0 }));
+    has.installCloudSync();
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(has.getState().forgeActivity.filter((r) => r.ref === "enlisted")).toHaveLength(1);
+    expect(calls("forge_save")).toHaveLength(1); // the load's own push, and no second one for a badge
+
+    localStorage.clear();
+    const signedOut = await boot(null);
+    signedOut.installCloudSync();
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(badges(signedOut.getState())).not.toContain("enlisted");
+    expect(rpcMock).not.toHaveBeenCalled();
+
+    localStorage.clear();
+    const sample = await boot(PILOT, { enlisted: false });
+    localStorage.setItem(STORAGE_KEYS.sampleData, "1");
+    sample.installCloudSync();
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(badges(sample.getState())).not.toContain("enlisted");
+    expect(rpcMock).not.toHaveBeenCalled();
   });
 });
