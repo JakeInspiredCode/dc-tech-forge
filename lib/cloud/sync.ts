@@ -342,6 +342,36 @@ async function startup(): Promise<void> {
   await flushOutbox();
 }
 
+// ── Enlisted, for a callsign older than the badge ──
+
+// Claiming a callsign awards Enlisted (components/profile/pilot-card.tsx). A
+// pilot who claimed one before the badge shipped never ran that code, so
+// Profile read "Claim a callsign — not earned yet" beside their callsign.
+//
+// Awarded here once the load's own push or pull has settled, and not before: an
+// award is a local change, and a change made while a newer cloud save is still
+// unread would push this browser's older progress over it. Like the copy made
+// at registration the row stays private — the mark moves past it — so nothing
+// is announced that the pilot didn't just do.
+async function awardEnlistedIfMissing(): Promise<void> {
+  if (!canSync() || status.state !== "synced") return;
+  const profile = getState().forgeProfile.find((p) => p.profileId === "default");
+  if (profile?.badges.includes("enlisted")) return;
+  // Anything still waiting to be published is queued before the mark moves.
+  enqueueNewRows(getState());
+  suppressChanges = true;
+  try {
+    await mutations["forgeProfile:awardBadge"]({ id: "enlisted" });
+  } finally {
+    suppressChanges = false;
+  }
+  // No mark, or one in the future, already keeps the row private: leave it be.
+  if (readMark().t <= Date.now()) markLogStart();
+  write(STORAGE_KEYS.cloudDirty, "1");
+  schedulePush();
+  void flushOutbox();
+}
+
 let installed = false;
 /** Call once the store is live; before that, hydration and seeding would look like edits. */
 export function installCloudSync(): void {
@@ -359,7 +389,9 @@ export function installCloudSync(): void {
   subscribePilot(() => {
     if (getPilot()) void startup();
   });
-  void startup();
+  // Only on a page load. At sign-in the Profile card may still be asking which
+  // side's progress to keep, and an award then would push this browser's.
+  void startup().then(awardEnlistedIfMissing);
 }
 
 /** After registering: this browser's progress becomes the account's save. */

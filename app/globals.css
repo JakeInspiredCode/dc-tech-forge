@@ -86,10 +86,20 @@ html.has-sample-banner {
 
 /* A screen that exactly fills the viewport below the app chrome. `dvh` follows
    a phone's collapsing URL bar — with `vh` the bottom of every hub sat under
-   it — and `vh` stays as the fallback for browsers without dvh. */
+   it — and `vh` stays as the fallback for browsers without dvh.
+   --hint-h is the first-visit tip fixed to the bottom of the window
+   (components/ui/hint.tsx), set only while one is showing: the screen stops
+   above the tip instead of running underneath it. */
 @utility h-below-chrome {
-  height: calc(100vh - var(--chrome-h));
-  height: calc(100dvh - var(--chrome-h));
+  height: calc(100vh - var(--chrome-h) - var(--hint-h, 0px));
+  height: calc(100dvh - var(--chrome-h) - var(--hint-h, 0px));
+}
+
+/* The same room on every page: a full-height screen plus this padding is
+   exactly the viewport again, and a page that scrolls can scroll its last
+   button clear of the tip. */
+main {
+  padding-bottom: var(--hint-h, 0px);
 }
 
 /* First-run tour: the spotlight and its card glide between targets. */
@@ -873,8 +883,32 @@ code, pre, .mono {
     text-overflow: ellipsis;
     min-width: 0;
   }
+  /* When the line is too short for both, the subtitle is what gives way. It
+     used to be the other way round — the subtitle couldn't shrink at all — and
+     a phone showed "OPERATOR PROF…" beside an intact "PROGRESS & SETTINGS".
+     A title with nothing beside it can still truncate, as a last resort. */
+  .galaxy-title:has(+ .galaxy-subtitle) {
+    flex-shrink: 0;
+  }
   .galaxy-subtitle {
     white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    min-width: 0;
+  }
+}
+/* A phone has no room for rules either side of the title: at 375px they were
+   0px wide and still cost two gaps. With them gone and the spacing tightened,
+   the longest header ("Operator Profile — Progress & settings") fits at 360. */
+@media (max-width: 479px) {
+  .header-accent-line {
+    display: none;
+  }
+  .galaxy-header-bar > .flex {
+    gap: 8px;
+  }
+  .galaxy-subtitle {
+    padding-left: 0;
   }
 }
 .header-accent-line {

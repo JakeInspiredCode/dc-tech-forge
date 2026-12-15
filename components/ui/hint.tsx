@@ -1,21 +1,45 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { HINTS, isHintSeen, markHintSeen, type HintId } from "@/lib/hints";
 
-// A one-line "what is this screen" note, shown once per browser. Fixed to the
-// bottom so it costs the fixed-height hubs no layout, and never blocks a click
-// on anything but itself.
+// Room left between the tip and the page content above it.
+const GAP_PX = 8;
+
+// A one-line "what is this screen" note, shown once per browser, fixed to the
+// bottom of the window. It used to float over the page, where at 1024×768 it
+// sat on Battlestation's Start button and took the click. Now it publishes its
+// height as --hint-h and the page ends above it (globals.css: `h-below-chrome`
+// and `main`), so nothing is ever underneath.
 export default function Hint({ id }: { id: HintId }) {
   // Storage is only readable in the browser: start hidden so the server and the
   // first client render agree.
   const [show, setShow] = useState(false);
   useEffect(() => setShow(!isHintSeen(id)), [id]);
 
+  // Measured, not assumed: the text wraps to two lines on a desktop and four
+  // on a phone.
+  const ref = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!show || !el) return;
+    const root = document.documentElement;
+    const publish = () =>
+      root.style.setProperty("--hint-h", `${Math.ceil(el.getBoundingClientRect().height) + GAP_PX}px`);
+    publish();
+    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(publish);
+    observer?.observe(el);
+    return () => {
+      observer?.disconnect();
+      root.style.removeProperty("--hint-h");
+    };
+  }, [show]);
+
   if (!show) return null;
 
   return (
     <aside
+      ref={ref}
       role="note"
       aria-label="Tip"
       className="fixed inset-x-0 bottom-0 z-30 flex justify-center px-3 pb-3 pointer-events-none"

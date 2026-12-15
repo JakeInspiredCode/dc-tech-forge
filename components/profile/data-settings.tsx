@@ -2,6 +2,7 @@
 
 import { useRef, useState, useSyncExternalStore } from "react";
 import { BRAND } from "@/lib/brand";
+import { usePilot } from "@/lib/cloud/pilot";
 import {
   backupFilename,
   buildBackup,
@@ -81,6 +82,7 @@ export default function DataSettings() {
   const [pending, setPending] = useState<Pending>(null);
   const [busy, setBusy] = useState(false);
   const sampleLoaded = useSyncExternalStore(subscribe, isSampleDataLoaded, () => false);
+  const pilot = usePilot();
 
   const clearMessages = () => {
     setStatus(null);
@@ -137,9 +139,29 @@ export default function DataSettings() {
       <div>
         <SectionHeading>Your data</SectionHeading>
         <div className="space-y-3">
+          {/* It used to say "no accounts — only in this browser" to everyone,
+              beside a callsign panel reading "Saved to the cloud". Signed in,
+              this browser is one copy of a cloud save; signed out, it is the
+              only copy; and sample progress never syncs (lib/cloud/sync.ts). */}
           <p className="text-[11px] leading-relaxed" style={{ color: "#e6ebf5" }}>
-            {BRAND.name} has no accounts — your progress lives only in this browser. Export a backup
-            to move it to another device or browser, or just to keep a copy.
+            {pilot && sampleLoaded ? (
+              <>
+                The sample progress on screen stays in this browser — it is never saved to your
+                callsign, <span className="mono">{pilot.callsign}</span>.
+              </>
+            ) : pilot ? (
+              <>
+                Your progress is kept in this browser and saved to the cloud under your callsign,{" "}
+                <span className="mono">{pilot.callsign}</span>. Sign in with the callsign and its
+                recovery code on another device to pick up where you left off. Export a backup if
+                you want a file of your own.
+              </>
+            ) : (
+              <>
+                {BRAND.name} has no accounts — your progress lives only in this browser. Export a
+                backup to move it to another device or browser, or just to keep a copy.
+              </>
+            )}
           </p>
           <div className="flex flex-wrap gap-2">
             <ActionButton onClick={exportProgress} tone={cyan} disabled={busy}>

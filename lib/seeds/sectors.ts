@@ -26,7 +26,9 @@ export const ALL_SECTORS: Sector[] = [
     icon: "🖥️",
     color: "#f59e0b",
     campaignIds: ["hardware-core"],
-    mapPosition: { x: 8, y: 32 },
+    // Not nearer the edge than this: the title is drawn centred under the planet
+    // and at x: 8 its first letters fell off the left of the map (sectors.test.ts).
+    mapPosition: { x: 12, y: 32 },
     size: "md",
   },
   {
@@ -81,7 +83,7 @@ export const ALL_SECTORS: Sector[] = [
     icon: "🏗️",
     color: "#ec4899",
     campaignIds: ["scale-core"],
-    mapPosition: { x: 88, y: 38 },
+    mapPosition: { x: 87, y: 38 },
     size: "md",
   },
   {
